@@ -1,36 +1,53 @@
-# Our Fitness — Private Workout Website
+# Our Fitness
 
-A simple, code-edited website for two people. It has no on-page editing buttons, login, backend or database.
+A private fitness website for two people: a shared workout plan, a meal list, photo posts, streaks and challenges.
 
-## Files
+## Run it on your computer
 
-| File         | Purpose                                                                     | Edit it when…                        |
-| ------------ | --------------------------------------------------------------------------- | ------------------------------------ |
-| `data.js`    | **All content**: Plan A exercises, Plan B, weekly schedule.                 | You change the workout or schedule.  |
-| `index.html` | Page structure and fixed text (headings, training reminders, priorities).   | You change the page layout.          |
-| `styles.css` | Colours, spacing and layout.                                                | You change how the page looks.       |
-| `app.js`     | Reads `data.js`, checks it for mistakes and builds the page.                | Rarely — only for new page features. |
+You need [Node.js](https://nodejs.org) 22.9 or newer. There is no database to install.
 
-`data.js` is the single source of truth. The workout is not written anywhere else, so there is only one place to update.
+1. Open a terminal in this folder and install the packages:
 
-## Open the website
+   ```
+   npm install
+   ```
 
-1. Keep all four files together in the same folder.
-2. Double-click `index.html` to open it in Chrome, Edge or another modern browser.
-3. After editing a file, save it and refresh the browser.
+2. Copy `.env.example` to a new file called `.env` (on Windows: `copy .env.example .env`). Open it and change `SIGNUP_CODE` to a secret of your own.
 
-## Change an exercise
+3. Start the website:
 
-Open `data.js` in VS Code. Each line inside `exercises: [ ... ]` is one row of the Plan A table and one exercise note card.
+   ```
+   npm start
+   ```
 
-```js
-{ name: "Plank", category: "core", sets: "2", reps: "30 sec", focus: "Core stability", note: "Keep your body in a straight line and breathe normally." }
-```
+4. Open <http://localhost:3000> and choose **Create an account**. Sign-up closes once two accounts exist.
 
-- `category` must be `"cardio"`, `"strength"` or `"core"`. The "strength movements" and "core exercises" numbers at the top of Plan A are counted from it automatically.
-- To add an exercise, copy a line, paste it as a new line, and change its values. Keep a comma between lines.
-- Plan B and the weekly schedule are edited the same way, further down in `data.js`.
+Press `Ctrl+C` in the terminal to stop it. Your data stays in the `data/` folder.
 
-## If something goes wrong
+To try it on a phone on the same Wi-Fi, set `HOST=0.0.0.0` in `.env`, restart, and open `http://<your computer's IP address>:3000`. Do this on your home Wi-Fi only, because the connection is not encrypted.
 
-If `data.js` has a mistake (for example a missing comma or quotation mark, or an unknown category), the page shows a red message at the top explaining what to fix. Press F12 and open the **Console** tab for full details.
+## Where things are
+
+| Path             | Purpose                                                            |
+| ---------------- | ------------------------------------------------------------------ |
+| `public/`        | The pages: HTML, CSS and browser JavaScript.                       |
+| `src/`           | The server: login, saving and loading.                             |
+| `db/migrations/` | The database tables, and the original workout plan as first data.  |
+| `test/`          | Automated tests. Run them with `npm test`.                         |
+| `data/`          | Your database, photos included. Never committed.                   |
+
+The original plan is loaded once, when the database is first created. After that, edit everything on the website.
+
+To change the tables, add a new numbered file in `db/migrations/`. It runs once at the next start. Do not edit a file that has already run.
+
+## Use a PostgreSQL server instead
+
+Set `DATABASE_URL` in `.env` and restart. The tables are created automatically in an empty database. Data already in `data/` is not copied across.
+
+## How streaks count
+
+A day counts after one ticked exercise, or after pressing **Mark as done**. Rest days in the weekly schedule never break a streak. A missed workout day does.
+
+## Keep private
+
+`.env` and `data/` hold your passwords (hashed), photos and history. Both are ignored by Git, because this repository is public.
