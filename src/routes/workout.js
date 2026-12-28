@@ -1,6 +1,5 @@
 import { Router } from "express";
-import { saveOrder } from "../lists.js";
-import { HttpError, day, found, id, oneOf, pastOrToday, text } from "../validate.js";
+import { HttpError, found, id, oneOf, text } from "../validate.js";
 
 const CATEGORIES = ["cardio", "strength", "core"];
 
@@ -15,27 +14,36 @@ function readExercise(body) {
   ];
 }
 
+// ids must be exactly the current list, or someone changed it in the meantime.
+async function saveOrder(query, currentIds, ids) {
+  const same =
+    Array.isArray(ids) &&
+    ids.length === currentIds.length &&
+    new Set(ids).size === ids.length &&
+    ids.every((exerciseId) => currentIds.includes(exerciseId));
+  if (!same) throw new HttpError(409, "The list changed while you were editing. Please refresh and try again.");
+  for (const [index, exerciseId] of ids.entries()) {
+    await query("UPDATE exercises SET position = $1 WHERE id = $2", [index + 1, exerciseId]);
+  }
+}
+
 export function workoutRoutes(db) {
   const router = Router();
 
   router.get("/workout", async (req, res) => {
-    const date = day(req.query.date);
-    const [plans, exercises, schedule, checkins, texts] = await Promise.all([
+    const [plans, exercises, schedule, texts] = await Promise.all([
       db.query("SELECT id, name, label, summary, minutes, guidance FROM plans ORDER BY position", []),
       db.query(
-        `SELECT id, plan_id, name, category, sets, reps, focus, note,
-           ARRAY(SELECT user_id FROM exercise_logs WHERE exercise_id = exercises.id AND day = $1) AS done_by
+        `SELECT id, plan_id, name, category, sets, reps, focus, note
          FROM exercises WHERE archived_at IS NULL ORDER BY position, id`,
-        [date],
+        [],
       ),
-      db.query("SELECT weekday, activity, is_rest FROM weekly_schedule ORDER BY weekday", []),
-      db.query("SELECT user_id FROM checkins WHERE day = $1", [date]),
+      db.query("SELECT weekday, activity FROM weekly_schedule ORDER BY weekday", []),
       db.query("SELECT body FROM site_texts WHERE key = 'priorities'", []),
     ]);
     res.json({
       plans: plans.map((plan) => ({ ...plan, exercises: exercises.filter((item) => item.plan_id === plan.id) })),
       schedule,
-      checkins: checkins.map((row) => row.user_id),
       priorities: texts[0]?.body ?? "",
     });
   });
@@ -57,7 +65,7 @@ export function workoutRoutes(db) {
     const planId = id(req.params.id);
     await db.tx(async (query) => {
       const rows = await query("SELECT id FROM exercises WHERE plan_id = $1 AND archived_at IS NULL FOR UPDATE", [planId]);
-      await saveOrder(query, "exercises", rows.map((row) => row.id), req.body.ids);
+      await saveOrder(query, rows.map((row) => row.id), req.body.ids);
     });
     res.json({ ok: true });
   });
@@ -91,46 +99,16 @@ export function workoutRoutes(db) {
     res.json({ ok: true });
   });
 
-  router.put("/exercises/:id/done/:day", async (req, res) => {
-    const exerciseId = id(req.params.id);
-    const date = pastOrToday(req.params.day);
-    found(await db.query("SELECT id FROM exercises WHERE id = $1 AND archived_at IS NULL", [exerciseId]));
-    await db.query("INSERT INTO exercise_logs (user_id, exercise_id, day) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING", [
-      req.user.id, exerciseId, date,
-    ]);
-    res.json({ ok: true });
-  });
-
-  router.delete("/exercises/:id/done/:day", async (req, res) => {
-    await db.query("DELETE FROM exercise_logs WHERE user_id = $1 AND exercise_id = $2 AND day = $3", [
-      req.user.id, id(req.params.id), day(req.params.day),
-    ]);
-    res.json({ ok: true });
-  });
-
-  router.put("/checkins/:day", async (req, res) => {
-    await db.query("INSERT INTO checkins (user_id, day) VALUES ($1, $2) ON CONFLICT DO NOTHING", [
-      req.user.id, pastOrToday(req.params.day),
-    ]);
-    res.json({ ok: true });
-  });
-
-  router.delete("/checkins/:day", async (req, res) => {
-    await db.query("DELETE FROM checkins WHERE user_id = $1 AND day = $2", [req.user.id, day(req.params.day)]);
-    res.json({ ok: true });
-  });
-
   router.put("/schedule", async (req, res) => {
     const { days } = req.body;
     if (!Array.isArray(days) || days.length !== 7) throw new HttpError(400, "The schedule needs all 7 days.");
     const rows = days.map((entry, index) => [
       index + 1,
       text(entry?.activity, "Activity", { max: 60, required: true }),
-      entry.is_rest === true,
     ]);
     await db.tx(async (query) => {
       for (const row of rows) {
-        await query("UPDATE weekly_schedule SET activity = $2, is_rest = $3 WHERE weekday = $1", row);
+        await query("UPDATE weekly_schedule SET activity = $2 WHERE weekday = $1", row);
       }
     });
     res.json({ ok: true });

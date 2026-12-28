@@ -1,97 +1,89 @@
 import { api } from "../api.js";
-import { addButton, confirmDialog, openForm } from "../dialogs.js";
-import { h } from "../dom.js";
+import { addButton, openForm } from "../dialogs.js";
+import { h, iconButton } from "../dom.js";
+import { foodPicker } from "../food-picker.js";
 import { photoUrl } from "../photo.js";
-import { avatar, dateBar, editButtons, moved, othersDone, setDone, textButton, tick } from "../shared.js";
 
 const SLOTS = [["breakfast", "Breakfast"], ["lunch", "Lunch"], ["dinner", "Dinner"], ["snack", "Snacks"]];
-const MEAL_FIELDS = [
-  { name: "name", label: "Meal", max: 80, required: true, placeholder: "Chicken rice" },
-  { name: "slot", label: "When", options: SLOTS, half: true },
-  { name: "repeat", label: "Repeat", options: [["daily", "Every day"], ["once", "Only this day"]], half: true },
-  { name: "portion", label: "Portion", max: 60, placeholder: "1 plate" },
-  { name: "calories", label: "Calories (kcal)", type: "number", min: 0, max: 10000, required: true, half: true },
-  { name: "protein", label: "Protein (g)", type: "number", min: 0, max: 1000, required: true, half: true },
-  { name: "photo_id", label: "Photo (optional)", type: "photo" },
-];
+const kcal = (number) => `${number.toLocaleString("en-GB")} kcal`;
 
-let isEditing = false;
-
-export async function load(date) {
-  return api("GET", `/meals?date=${date}`);
-}
+export const load = () => api("GET", "/meals");
 
 export function view(ctx, data) {
-  function toggleEditing() {
-    isEditing = !isEditing;
-    ctx.redraw();
-  }
-  return [
-    dateBar(ctx),
-    h("section", { class: "card totals", "aria-label": "Eaten today" }, ctx.users.map((user) => {
-      const total = data.totals.find((row) => row.user_id === user.id) ?? { calories: 0, protein: 0 };
-      return h("div", { class: "total" }, avatar(ctx, user.id),
-        h("div", {},
-          h("strong", {}, user.name),
-          h("p", {}, h("b", {}, total.calories.toLocaleString("en-GB")), " kcal"),
-          h("p", {}, h("b", {}, total.protein), " g protein")));
-    })),
-    h("section", { class: "card" },
-      h("div", { class: "card-head" },
-        h("div", {}, h("h2", {}, "Meal list"), h("p", { class: "muted" }, "Tick what you ate. You share the list and tick separately.")),
-        data.meals.length > 0 && textButton(isEditing ? "Finish" : "Edit", toggleEditing, "edit-meals", isEditing)),
-      SLOTS.map((slot) => slotSection(ctx, data, slot))),
-  ];
+  const total = data.meals.reduce((sum, meal) => sum + meal.calories, 0);
+  return h("div", { class: "narrow" },
+    h("div", { class: "page-head" }, h("h1", {}, "Meals"), data.meals.length > 0 && h("p", { class: "meal-total" }, h("b", {}, kcal(total)), " in all")),
+    SLOTS.map((slot) => slotCard(ctx, data, slot)),
+    foodsCard(ctx, data));
 }
 
-function slotSection(ctx, data, [slot, label]) {
+function slotCard(ctx, data, [slot, label]) {
   const meals = data.meals.filter((meal) => meal.slot === slot);
-  return h("div", { class: "slot" },
-    h("div", { class: "slot-head" }, h("h3", {}, label), addButton("Add", () => mealForm(ctx, { slot }), `add-${slot}`)),
+  return h("section", { class: "card", "aria-label": label },
+    h("div", { class: "slot-head" }, h("h2", {}, label), addButton("Add", () => mealForm(ctx, data, { slot }), `add-${slot}`)),
     meals.length === 0
       ? h("p", { class: "empty" }, "Nothing here yet.")
-      : h("ul", { class: "items" }, meals.map((meal, index) => mealRow(ctx, data, meals, meal, index))));
+      : h("ul", { class: "items" }, meals.map((meal) => mealRow(ctx, data, meal))));
 }
 
-function mealRow(ctx, data, meals, meal, index) {
-  function toggle(done) {
-    setDone(ctx, meal, done);
-    let total = data.totals.find((row) => row.user_id === ctx.user.id);
-    if (!total) data.totals.push((total = { user_id: ctx.user.id, calories: 0, protein: 0 }));
-    total.calories += done ? meal.calories : -meal.calories;
-    total.protein += done ? meal.protein : -meal.protein;
-    ctx.save(done ? "PUT" : "DELETE", `/meals/${meal.id}/done/${ctx.date}`, undefined, { reload: true });
-  }
-  function move(from, to) {
-    const next = moved(meals, from, to);
-    data.meals = [...data.meals.filter((item) => item.slot !== meal.slot), ...next];
-    ctx.save("PUT", "/meals/order", { slot: meal.slot, date: ctx.date, ids: next.map((item) => item.id) });
-  }
-  async function remove() {
-    if (!(await confirmDialog(`Delete ${meal.name} for both of you? Days you already ticked keep their totals.`))) return;
-    data.meals = data.meals.filter((item) => item !== meal);
-    ctx.save("DELETE", `/meals/${meal.id}`);
-  }
-
-  return h("li", { class: "item" },
-    !isEditing && tick(ctx, meal, toggle),
-    meal.photo_id && h("img", { class: "thumb", src: photoUrl(meal.photo_id), alt: "", loading: "lazy" }),
+function mealRow(ctx, data, meal) {
+  const foods = meal.foods.map((food) => (food.servings === 1 ? food.name : `${food.name} × ${food.servings}`));
+  return h("li", { class: "item meal" },
+    meal.photo_id && h("img", { class: "meal-photo", src: photoUrl(meal.photo_id), alt: "", loading: "lazy" }),
     h("div", { class: "item-main" },
       h("strong", {}, meal.name),
-      meal.portion && h("span", { class: "amount" }, meal.portion),
-      meal.only_on && h("span", { class: "tag" }, "This day only"),
-      h("p", { class: "muted" }, `${meal.calories.toLocaleString("en-GB")} kcal · ${meal.protein} g protein`)),
-    isEditing ? editButtons(meals, index, { move, remove, edit: () => mealForm(ctx, meal) }) : othersDone(ctx, meal));
+      foods.length > 0 && h("p", { class: "muted" }, foods.join(", ")),
+      h("p", { class: "meal-calories" }, kcal(meal.calories))),
+    iconButton("edit", `Edit ${meal.name}`, { key: `edit-${meal.id}`, onclick: () => mealForm(ctx, data, meal) }));
 }
 
-function mealForm(ctx, meal) {
+function mealForm(ctx, data, meal) {
   openForm({
     title: meal.id ? `Edit ${meal.name}` : "Add a meal",
-    fields: MEAL_FIELDS,
-    values: { ...meal, repeat: meal.only_on ? "once" : "daily" },
-    onSubmit({ repeat, ...values }) {
-      const body = { ...values, only_on: repeat === "once" ? ctx.date : null, date: ctx.date };
+    fields: [
+      { name: "photo_id", label: "Photo (optional)", type: "photo" },
+      { name: "name", label: "Meal", max: 80, required: true, placeholder: "Lunch at the mamak" },
+      { name: "slot", label: "When", options: SLOTS },
+      { name: "food", control: (value) => foodPicker(data.foods, value) },
+    ],
+    values: { ...meal, food: { foods: meal.foods ?? [], calories: meal.calories ?? 0 } },
+    onSubmit({ food, ...values }) {
+      const body = { ...values, ...food };
       return meal.id ? ctx.saveForm("PATCH", `/meals/${meal.id}`, body) : ctx.saveForm("POST", "/meals", body);
+    },
+    remove: meal.id && {
+      question: `Delete ${meal.name} for both of you?`,
+      run: () => ctx.saveForm("DELETE", `/meals/${meal.id}`),
+    },
+  });
+}
+
+/* ---------- The foods that calories are worked out from ---------- */
+
+function foodsCard(ctx, { foods }) {
+  return h("section", { class: "card" },
+    h("details", { key: "foods" },
+      h("summary", { class: "foods-summary" }, h("h2", {}, "Food list"), h("span", { class: "muted" }, `${foods.length} foods`)),
+      h("p", { class: "muted" }, "Calories are estimates from Malaysia's Ministry of Health and the USDA. Edit a food to match what you eat."),
+      h("div", { class: "button-row" }, addButton("Add food", () => foodForm(ctx, {}), "add-food")),
+      h("ul", { class: "items" }, foods.map((food) => h("li", { class: "item" },
+        h("div", { class: "item-main" }, h("strong", {}, food.name), h("p", { class: "muted" }, `${food.serving} · ${kcal(food.calories)}`)),
+        iconButton("edit", `Edit ${food.name}`, { key: `edit-food-${food.id}`, onclick: () => foodForm(ctx, food) }))))));
+}
+
+function foodForm(ctx, food) {
+  openForm({
+    title: food.id ? `Edit ${food.name}` : "Add a food",
+    fields: [
+      { name: "name", label: "Food", max: 80, required: true },
+      { name: "serving", label: "One serving", max: 60, required: true, half: true, placeholder: "1 plate" },
+      { name: "calories", label: "Calories per serving", type: "number", min: 0, max: 10000, required: true, half: true },
+    ],
+    values: food,
+    onSubmit: (values) => (food.id ? ctx.saveForm("PATCH", `/foods/${food.id}`, values) : ctx.saveForm("POST", "/foods", values)),
+    remove: food.id && {
+      question: `Delete ${food.name} from the food list? Meals that use it keep their calories.`,
+      run: () => ctx.saveForm("DELETE", `/foods/${food.id}`),
     },
   });
 }

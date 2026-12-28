@@ -2,15 +2,12 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { createApp } from "../src/app.js";
 import { openDatabase } from "../src/db.js";
-import { countStreak } from "../src/streak.js";
-import { addDays, toDay } from "../src/validate.js";
 
 // Runs on an in-memory database. Set TEST_DATABASE_URL to an EMPTY PostgreSQL database to test against a server.
 const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
   "base64",
 );
-const today = toDay(Date.now());
 let db, server, wk, partner;
 
 function client() {
@@ -51,7 +48,7 @@ after(async () => {
 
 test("only two people with the code can sign up, and everything else needs a login", async () => {
   const person = (username) => ({ username, name: username, password: "long enough", code: "code" });
-  assert.equal((await wk("GET", "/workout?date=" + today)).status, 401);
+  assert.equal((await wk("GET", "/workout")).status, 401);
   assert.equal((await wk("POST", "/signup", { ...person("wk"), code: "nope" })).status, 403);
   await ok(wk("POST", "/signup", person("wk")));
   assert.equal((await partner("POST", "/signup", person("WK"))).status, 409);
@@ -73,27 +70,16 @@ test("password guessing is limited", async () => {
 });
 
 test("requests from another website are refused", async () => {
-  const result = await wk("PUT", `/checkins/${today}`, undefined, { "Sec-Fetch-Site": "cross-site" });
+  const result = await wk("PUT", "/priorities", { body: "x" }, { "Sec-Fetch-Site": "cross-site" });
   assert.equal(result.status, 403);
 });
 
-test("the original plan is loaded, editable, and ticked separately", async () => {
-  const load = () => ok(wk("GET", `/workout?date=${today}`));
-  let { plans, schedule } = await load();
+test("the original plan is loaded and can be changed by either person", async () => {
+  const load = () => ok(wk("GET", "/workout"));
+  const { plans, schedule } = await load();
   assert.deepEqual(plans.map((plan) => plan.exercises.length), [7, 1]);
   assert.equal(plans[0].exercises[6].name, "Plank");
   assert.equal(schedule[2].activity, "Yoga");
-
-  const [first, second] = plans[0].exercises;
-  await ok(wk("PUT", `/exercises/${first.id}/done/${today}`));
-  await ok(wk("PUT", `/exercises/${first.id}/done/${today}`));
-  await ok(partner("PUT", `/exercises/${second.id}/done/${today}`));
-  assert.equal((await wk("PUT", `/exercises/${first.id}/done/${addDays(today, 5)}`)).status, 400);
-  ({ plans } = await load());
-  assert.equal(plans[0].exercises[0].done_by.length, 1);
-  assert.notDeepEqual(plans[0].exercises[0].done_by, plans[0].exercises[1].done_by);
-  const yesterday = await ok(wk("GET", `/workout?date=${addDays(today, -1)}`));
-  assert.ok(yesterday.plans[0].exercises.every((exercise) => exercise.done_by.length === 0));
 
   const { id } = await ok(wk("POST", `/plans/${plans[0].id}/exercises`, { name: "Lunge", category: "strength" }));
   await ok(partner("PATCH", `/exercises/${id}`, { name: "Walking Lunge", category: "strength", sets: "3" }));
@@ -103,21 +89,36 @@ test("the original plan is loaded, editable, and ticked separately", async () =>
   assert.equal((await load()).plans[0].exercises[0].name, "Walking Lunge");
   await ok(wk("DELETE", `/exercises/${id}`));
   assert.equal((await load()).plans[0].exercises.length, 7);
+
+  await ok(wk("PUT", "/schedule", { days: schedule.map(() => ({ activity: "Swim" })) }));
+  assert.ok((await load()).schedule.every((entry) => entry.activity === "Swim"));
 });
 
-test("meals total per person and history keeps its numbers", async () => {
-  const yesterday = addDays(today, -1);
-  const meal = { slot: "lunch", name: "Chicken rice", portion: "1 plate", calories: 600, protein: 35 };
+test("a meal's calories are worked out from its foods", async () => {
+  const load = () => ok(wk("GET", "/meals"));
+  const { foods } = await load();
+  const rice = foods.find((food) => food.name === "White rice (nasi putih)");
+  const chicken = foods.find((food) => food.name === "Fried chicken (ayam goreng)");
+  const meal = { slot: "lunch", name: "Lunch", foods: [{ id: rice.id, servings: 1.5 }, { id: chicken.id, servings: 1 }] };
   const { id } = await ok(wk("POST", "/meals", meal));
-  await ok(wk("POST", "/meals", { ...meal, name: "Cake", slot: "snack", only_on: today }));
-  assert.equal((await ok(wk("GET", `/meals?date=${yesterday}`))).meals.length, 1);
-  await ok(wk("PUT", `/meals/${id}/done/${today}`));
-  await ok(wk("PUT", `/meals/${id}/done/${yesterday}`));
-  await ok(partner("PATCH", `/meals/${id}`, { ...meal, calories: 500, date: today }));
-  const totals = async (date) => (await ok(wk("GET", `/meals?date=${date}`))).totals.map((row) => row.calories);
-  assert.deepEqual(await totals(today), [500]);
-  assert.deepEqual(await totals(yesterday), [600]);
-  assert.equal((await wk("POST", "/meals", { ...meal, calories: -1 })).status, 400);
+  const calories = async () => (await load()).meals.find((item) => item.id === id).calories;
+  assert.equal(await calories(), 1.5 * 200 + 270);
+
+  await ok(partner("PATCH", `/foods/${chicken.id}`, { ...chicken, calories: 300 }));
+  assert.equal(await calories(), 600);
+  await ok(wk("DELETE", `/foods/${chicken.id}`));
+  assert.equal(await calories(), 600);
+  await ok(partner("PATCH", `/meals/${id}`, { ...meal, foods: [], calories: 450 }));
+  assert.equal(await calories(), 450);
+
+  const soup = { name: "Mum's soup", serving: "1 bowl", calories: 90 };
+  await ok(wk("POST", "/foods", soup));
+  assert.equal((await wk("POST", "/foods", { ...soup, name: "MUM'S SOUP" })).status, 409);
+  assert.equal((await wk("POST", "/meals", { ...meal, foods: [{ id: rice.id, servings: 0 }] })).status, 400);
+  assert.equal((await wk("POST", "/meals", { ...meal, foods: [{ id: 999999, servings: 1 }] })).status, 404);
+  assert.equal((await load()).meals.length, 1);
+  await ok(wk("DELETE", `/meals/${id}`));
+  assert.equal((await load()).meals.length, 0);
 });
 
 test("photo posts, likes, comments, and only the author can delete", async () => {
@@ -127,11 +128,10 @@ test("photo posts, likes, comments, and only the author can delete", async () =>
   assert.equal((await client()("GET", `/photos/${photo.id}`)).status, 401);
 
   assert.equal((await wk("POST", "/posts", {})).status, 400);
-  const post = await ok(wk("POST", "/posts", { caption: "Leg day", photo_id: photo.id, workout_day: today }));
+  const post = await ok(wk("POST", "/posts", { caption: "Leg day", photo_id: photo.id }));
   await ok(partner("PUT", `/posts/${post.id}/like`));
   const comment = await ok(partner("POST", `/posts/${post.id}/comments`, { body: "Nice!" }));
   const { posts } = await ok(wk("GET", "/posts"));
-  assert.equal(posts[0].workout_note, "1 exercise done");
   assert.equal(posts[0].liked_by.length, 1);
   assert.equal(posts[0].comments[0].body, "Nice!");
 
@@ -146,22 +146,4 @@ test("the feed is split into pages", async () => {
   const first = await ok(wk("GET", "/posts"));
   const second = await ok(wk("GET", `/posts?before=${first.posts.at(-1).id}`));
   assert.deepEqual([first.posts.length, first.hasMore, second.posts.length, second.hasMore], [10, true, 2, false]);
-});
-
-test("streaks and challenges count each person", async () => {
-  await ok(partner("PUT", `/checkins/${addDays(today, -1)}`));
-  await ok(wk("POST", "/challenges", {
-    title: "Two days", metric: "active_days", target: 2, starts_on: addDays(today, -7), ends_on: today,
-  }));
-  const { people, challenges } = await ok(wk("GET", `/progress?date=${today}`));
-  assert.deepEqual(people.map((person) => person.streak), [1, 2]);
-  assert.deepEqual(challenges[0].progress.map((row) => row.count).sort(), [1, 2]);
-});
-
-test("rest days and an unfinished today do not break a streak, a missed workout day does", () => {
-  const rest = new Set([2, 4, 5]);
-  // 2026-12-28 is a Monday.
-  assert.equal(countStreak(["2026-12-23", "2026-12-26", "2026-12-27"], rest, "2026-12-28"), 3);
-  assert.equal(countStreak(["2026-12-23", "2026-12-26"], rest, "2026-12-28"), 0);
-  assert.equal(countStreak([], rest, "2026-12-28"), 0);
 });

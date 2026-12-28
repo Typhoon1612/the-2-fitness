@@ -1,10 +1,10 @@
 import { fileURLToPath } from "node:url";
 import express from "express";
 import { createAuth } from "./auth.js";
+import { foodRoutes } from "./routes/foods.js";
 import { mealRoutes } from "./routes/meals.js";
 import { photoRoutes } from "./routes/photos.js";
 import { postRoutes } from "./routes/posts.js";
-import { progressRoutes } from "./routes/progress.js";
 import { workoutRoutes } from "./routes/workout.js";
 import { HttpError } from "./validate.js";
 
@@ -53,7 +53,7 @@ export function createApp(db, config) {
   api.get("/users", async (req, res) => {
     res.json(await db.query("SELECT id, display_name AS name FROM users ORDER BY id", []));
   });
-  api.use(workoutRoutes(db), photoRoutes(db), mealRoutes(db), postRoutes(db), progressRoutes(db));
+  api.use(workoutRoutes(db), photoRoutes(db), foodRoutes(db), mealRoutes(db), postRoutes(db));
   api.use(() => {
     throw new HttpError(404, "Not found.");
   });

@@ -61,12 +61,6 @@ function photoField(field, value) {
   };
 }
 
-function checkboxField(field, value) {
-  const input = h("input", { type: "checkbox" });
-  input.checked = value ?? false;
-  return { element: h("label", { class: "checkbox" }, input, field.label), read: () => input.checked };
-}
-
 function inputField(field, value) {
   const common = { name: field.name, required: field.required, maxlength: field.max, placeholder: field.placeholder,
     autocomplete: field.autocomplete ?? "off" };
@@ -87,11 +81,15 @@ function inputField(field, value) {
   };
 }
 
-/* Builds a form from a list of fields. onSubmit gets { name: value }; an error it throws is shown in the form. */
-export function buildForm({ fields, values = {}, submitLabel = "Save", onSubmit, onCancel }) {
+/*
+  Builds a form from a list of fields. onSubmit gets { name: value }; an error it throws is shown in the form.
+  remove: { question, run } adds a Delete button.
+*/
+export function buildForm({ fields, values = {}, submitLabel = "Save", onSubmit, onCancel, remove }) {
   const controls = fields.map((field) => {
-    const make = { photo: photoField, checkbox: checkboxField }[field.type] ?? inputField;
-    return { name: field.name, ...make(field, values[field.name]) };
+    const value = values[field.name];
+    if (field.control) return { name: field.name, ...field.control(value) };
+    return { name: field.name, ...(field.type === "photo" ? photoField : inputField)(field, value) };
   });
   const error = h("p", { class: "form-error", role: "alert", hidden: true });
   const submit = h("button", { class: "button primary" }, submitLabel);
@@ -115,21 +113,42 @@ export function buildForm({ fields, values = {}, submitLabel = "Save", onSubmit,
     }
   }
 
+  async function handleRemove() {
+    if (submit.disabled || !(await confirmDialog(remove.question))) return;
+    submit.disabled = true;
+    try {
+      await remove.run();
+    } catch (problem) {
+      error.textContent = problem.message;
+      error.hidden = false;
+    } finally {
+      submit.disabled = false;
+    }
+  }
+
   return h("form", { class: "form", onsubmit: handleSubmit },
     h("div", { class: "fields" }, controls.map((control) => control.element)),
     error,
     h("div", { class: "form-actions" },
+      remove && h("button", { type: "button", class: "text-button delete", onclick: handleRemove }, "Delete"),
       onCancel && h("button", { type: "button", class: "button", onclick: onCancel }, "Cancel"),
       submit));
 }
 
-export function openForm({ title, onSubmit, ...options }) {
+export function openForm({ title, onSubmit, remove, ...options }) {
   const form = buildForm({
     ...options,
     onCancel: () => dialog.close(),
     async onSubmit(values) {
       await onSubmit(values);
       dialog.close();
+    },
+    remove: remove && {
+      ...remove,
+      async run() {
+        await remove.run();
+        dialog.close();
+      },
     },
   });
   const dialog = show([h("h2", {}, title), form], title);

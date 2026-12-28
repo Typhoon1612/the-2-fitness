@@ -6,7 +6,6 @@ export class HttpError extends Error {
 }
 
 const invalid = (message) => new HttpError(400, message);
-const DAY_MS = 86_400_000;
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 export function text(value, label, { max = 200, required = false } = {}) {
@@ -40,21 +39,6 @@ export function uuid(value) {
   if (typeof value !== "string" || !UUID.test(value)) throw new HttpError(404, "Not found.");
   return value;
 }
-
-export function day(value, label = "Date") {
-  const time = typeof value === "string" && /^\d{4}-\d\d-\d\d$/.test(value) ? Date.parse(value) : NaN;
-  if (Number.isNaN(time) || toDay(time) !== value) throw invalid(`${label} must be a real date (YYYY-MM-DD).`);
-  return value;
-}
-
-// The browser sends its own local date, which can be one day ahead of UTC.
-export function pastOrToday(value) {
-  if (Date.parse(day(value)) > Date.now() + DAY_MS) throw invalid("You cannot tick a day in the future.");
-  return value;
-}
-
-export const toDay = (time) => new Date(time).toISOString().slice(0, 10);
-export const addDays = (value, count) => toDay(Date.parse(value) + count * DAY_MS);
 
 export function found(rows, message = "Not found. It may have been deleted, so please refresh.") {
   if (rows.length === 0) throw new HttpError(404, message);

@@ -1,13 +1,12 @@
 import { api } from "../api.js";
-import { timeAgo, today } from "../dates.js";
 import { addButton, confirmDialog, openForm } from "../dialogs.js";
 import { h, icon, iconButton, toast } from "../dom.js";
 import { photoUrl } from "../photo.js";
-import { avatar, nameOf } from "../shared.js";
+import { avatar, nameOf, timeAgo } from "../shared.js";
 
 const drafts = new Map(); // Unsent comments by post, so a refresh does not lose them.
 
-export async function load(date, current) {
+export async function load(current) {
   // Reload as many pages as are already on screen.
   const wanted = current?.posts.length ?? 0;
   let result = await api("GET", "/posts");
@@ -31,7 +30,7 @@ export function view(ctx, data) {
     ctx.redraw();
   }
 
-  return h("div", { class: "feed" },
+  return h("div", { class: "narrow" },
     h("div", { class: "page-head" }, h("h1", {}, "Our posts"), addButton("New post", () => postForm(ctx), "new-post")),
     data.posts.length === 0 && h("section", { class: "card empty-card" },
       h("h2", {}, "No posts yet"),
@@ -47,10 +46,8 @@ function postForm(ctx) {
     fields: [
       { name: "photo_id", label: "Photo", type: "photo" },
       { name: "caption", label: "Caption", type: "textarea", max: 2000 },
-      { name: "workout", label: "Show what I ticked off today", type: "checkbox" },
     ],
-    values: { workout: true },
-    onSubmit: ({ workout, ...values }) => ctx.saveForm("POST", "/posts", { ...values, workout_day: workout ? today() : null }),
+    onSubmit: (values) => ctx.saveForm("POST", "/posts", values),
   });
 }
 
@@ -85,7 +82,6 @@ function postCard(ctx, data, post) {
         iconButton("trash", "Delete post", { key: `delete-post-${post.id}`, onclick: remove }))),
     post.photo_id && h("img", { class: "post-photo", src: photoUrl(post.photo_id), alt: post.caption || "Workout photo", loading: "lazy" }),
     h("div", { class: "post-body" },
-      post.workout_note && h("span", { class: "pill" }, post.workout_note),
       post.caption && h("p", { class: "long-text" }, post.caption),
       h("div", { class: "post-actions" },
         h("button", {

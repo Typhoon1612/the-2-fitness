@@ -1,6 +1,6 @@
 # Our Fitness
 
-A private fitness website for two people: a shared workout plan, a meal list, photo posts, streaks and challenges.
+A private fitness website for two people: a shared workout plan, meals with calories worked out for you, and photo posts.
 
 ## Run it on your computer
 
@@ -32,7 +32,7 @@ To try it on a phone on the same Wi-Fi, set `HOST=0.0.0.0` in `.env`, restart, a
 | ---------------- | ------------------------------------------------------------------ |
 | `public/`        | The pages: HTML, CSS and browser JavaScript.                       |
 | `src/`           | The server: login, saving and loading.                             |
-| `db/migrations/` | The database tables, and the original workout plan as first data.  |
+| `db/migrations/` | The database tables, and the first data: your original plan and the foods. |
 | `test/`          | Automated tests. Run them with `npm test`.                         |
 | `data/`          | Your database, photos included. Never committed.                   |
 
@@ -44,9 +44,11 @@ To change the tables, add a new numbered file in `db/migrations/`. It runs once 
 
 Set `DATABASE_URL` in `.env` and restart. The tables are created automatically in an empty database. Data already in `data/` is not copied across.
 
-## How streaks count
+## How calories are worked out
 
-A day counts after one ticked exercise, or after pressing **Mark as done**. Rest days in the weekly schedule never break a streak. A missed workout day does.
+Each food in the food list has a serving and its calories. A meal adds up its foods, times the servings. A meal without foods uses the number you type in.
+
+The starting values are estimates. Local dishes come from Malaysia's Ministry of Health ([Bank Kalori Makanan 2022](https://jknpahang.moh.gov.my/hoshas/muat-turun/kospen-plus/73-bank-kalori-makanan-2022/file)), and foods listed per 100 g come from the USDA. You can edit all of them on the Meals page.
 
 ## Keep private
 

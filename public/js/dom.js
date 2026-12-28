@@ -13,20 +13,13 @@ export function h(tagName, props = {}, ...children) {
 }
 
 const ICONS = {
-  check: "M5 12.5l4.5 4.5L19 7.5",
-  up: "M12 19V5M6 11l6-6 6 6",
-  down: "M12 5v14M6 13l6 6 6-6",
-  left: "M15 5l-7 7 7 7",
-  right: "M9 5l7 7-7 7",
   edit: "M4 20h4L19 9l-4-4L4 16v4z",
   trash: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13",
   plus: "M12 5v14M5 12h14",
   heart: "M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.3 4.3 4.3 0 0 1 19.5 10c0 5.4-7.5 10-7.500 10z",
-  comment: "M4 5h16v11H10l-4 4v-4H4z",
   workout: "M4 9v6M7 6v12M17 6v12M20 9v6M7 12h10",
   meals: "M7 3v7a2 2 0 0 0 4 0V3M9 12v9M17 3c-2 1.5-3 4-3 7h3zm0 7v11",
   feed: "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4",
-  progress: "M5 20v-7M12 20V5M19 20v-10",
 };
 
 export function icon(name) {

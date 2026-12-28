@@ -1,18 +1,15 @@
 import { api } from "./api.js";
-import { today } from "./dates.js";
 import { buildForm } from "./dialogs.js";
 import { draw, h, icon, toast } from "./dom.js";
 import { avatar } from "./shared.js";
 import * as feed from "./views/feed.js";
 import * as meals from "./views/meals.js";
-import * as progress from "./views/progress.js";
 import * as workout from "./views/workout.js";
 
 const VIEWS = {
   workout: { label: "Workout", ...workout },
   meals: { label: "Meals", ...meals },
   feed: { label: "Posts", ...feed },
-  progress: { label: "Progress", ...progress },
 };
 const app = document.getElementById("app");
 
@@ -60,33 +57,27 @@ function showApp(user, users) {
   let loads = 0;
   let saves = Promise.resolve();
   let pending = 0;
-  let followsToday = true;
 
   const ctx = {
     user,
     users,
-    date: today(),
-    setDate(date) {
-      followsToday = date === today();
-      reload(date);
-    },
     redraw: () => draw(main, VIEWS[current].view(ctx, data)),
     reload,
-    // For ticks and similar: shows the change at once, then saves it. Saves run in order.
-    save(method, path, body, { reload: reloadAfter = false } = {}) {
+    // For likes and similar: shows the change at once, then saves it. Saves run in order.
+    save(method, path) {
       ctx.redraw();
       pending += 1;
       loads += 1; // Drops a load that started before this change.
       let failed = false;
       saves = saves
-        .then(() => api(method, path, body))
+        .then(() => api(method, path))
         .catch((error) => {
           failed = true;
           toast(error.message);
         })
         .then(() => {
           pending -= 1;
-          if (pending === 0 && (failed || reloadAfter)) return reload();
+          if (pending === 0 && failed) return reload();
         });
     },
     // For forms: the form stays open and shows the message if this fails.
@@ -96,21 +87,19 @@ function showApp(user, users) {
     },
   };
 
-  // ctx.date changes only once that day's data is on screen, so a tick can never land on another day.
-  async function reload(date = ctx.date) {
+  async function reload() {
     const load = ++loads;
     const name = current;
     try {
-      const next = await VIEWS[name].load(date, data);
+      const next = await VIEWS[name].load(data);
       if (load !== loads) return;
       data = next;
-      ctx.date = date;
       ctx.redraw();
     } catch (error) {
       if (load !== loads || error.status === 401) return;
       if (data) toast(error.message);
       else draw(main, h("div", { class: "load-error" }, h("p", {}, error.message),
-        h("button", { type: "button", class: "button", onclick: () => reload(date) }, "Try again")));
+        h("button", { type: "button", class: "button", onclick: () => reload() }, "Try again")));
     }
   }
 
@@ -130,10 +119,9 @@ function showApp(user, users) {
     reload();
   }
 
-  // Coming back to the page shows what the other person did, and moves on to the new day after midnight.
+  // Coming back to the page shows what the other person changed.
   function refresh() {
-    if (document.visibilityState !== "visible" || pending > 0) return;
-    reload(followsToday ? today() : ctx.date);
+    if (document.visibilityState === "visible" && pending === 0) reload();
   }
 
   async function logOut() {
