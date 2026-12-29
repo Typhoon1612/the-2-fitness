@@ -377,6 +377,60 @@ h2 .pill {
   margin-left: auto;
 }
 
+/* ---------- Day ---------- */
+
+.day-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-align: center;
+}
+
+.day-bar h1 {
+  font-size: 26px;
+}
+
+.day-bar input[type="date"] {
+  width: auto;
+  min-height: 40px;
+  padding: 4px 10px;
+}
+
+.day-plan {
+  margin: 8px 0 12px;
+  text-align: center;
+}
+
+.empty-day {
+  text-align: center;
+}
+
+.empty-day .button-row {
+  justify-content: center;
+}
+
+.recent button {
+  display: block;
+  width: 100%;
+  padding: 9px 10px;
+  background: none;
+  border: 0;
+  border-radius: 10px;
+  text-align: left;
+}
+
+.recent button:hover,
+.recent button[aria-current] {
+  background: var(--accent-soft);
+}
+
+.recent span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* ---------- Schedule ---------- */
 
 .schedule li {

@@ -40,6 +40,13 @@ export function uuid(value) {
   return value;
 }
 
+export function day(value) {
+  const valid = typeof value === "string" && /^[12]\d{3}-\d\d-\d\d$/.test(value) && !Number.isNaN(Date.parse(value));
+  // The second check refuses days such as 30 February, which would roll over to March.
+  if (!valid || new Date(value).toISOString().slice(0, 10) !== value) throw invalid("Choose a real date.");
+  return value;
+}
+
 export function found(rows, message = "Not found. It may have been deleted, so please refresh.") {
   if (rows.length === 0) throw new HttpError(404, message);
   return rows[0];

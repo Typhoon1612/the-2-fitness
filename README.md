@@ -44,6 +44,10 @@ To change the tables, add a new numbered file in `db/migrations/`. It runs once 
 
 Set `DATABASE_URL` in `.env` and restart. The tables are created automatically in an empty database. Data already in `data/` is not copied across.
 
+## How workout days work
+
+Each date has its own exercise list. Start one from a plan or from your last workout, then change it. Editing a plan never changes a past day, and a day without a workout just stays empty.
+
 ## How calories are worked out
 
 Each food in the food list has a serving and its calories. A meal adds up its foods, times the servings. A meal without foods uses the number you type in.

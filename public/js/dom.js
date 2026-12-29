@@ -13,6 +13,8 @@ export function h(tagName, props = {}, ...children) {
 }
 
 const ICONS = {
+  left: "M15 5l-7 7 7 7",
+  right: "M9 5l7 7-7 7",
   edit: "M4 20h4L19 9l-4-4L4 16v4z",
   trash: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13",
   plus: "M12 5v14M5 12h14",
@@ -52,7 +54,7 @@ export function draw(container, ...children) {
   if (!key) return;
   const next = container.querySelector(`[data-key="${CSS.escape(key)}"]`);
   next?.focus({ preventScroll: true });
-  if (cursor && next) next.setSelectionRange(...cursor);
+  if (cursor && cursor[0] !== null && next) next.setSelectionRange(...cursor);
 }
 
 let toastTimer;

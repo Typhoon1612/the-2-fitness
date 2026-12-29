@@ -48,7 +48,7 @@ after(async () => {
 
 test("only two people with the code can sign up, and everything else needs a login", async () => {
   const person = (username) => ({ username, name: username, password: "long enough", code: "code" });
-  assert.equal((await wk("GET", "/workout")).status, 401);
+  assert.equal((await wk("GET", "/workout?day=2026-12-28")).status, 401);
   assert.equal((await wk("POST", "/signup", { ...person("wk"), code: "nope" })).status, 403);
   await ok(wk("POST", "/signup", person("wk")));
   assert.equal((await partner("POST", "/signup", person("WK"))).status, 409);
@@ -75,7 +75,7 @@ test("requests from another website are refused", async () => {
 });
 
 test("the original plan is loaded and can be changed by either person", async () => {
-  const load = () => ok(wk("GET", "/workout"));
+  const load = () => ok(wk("GET", "/workout?day=2026-12-28"));
   const { plans, schedule } = await load();
   assert.deepEqual(plans.map((plan) => plan.exercises.length), [7, 1]);
   assert.equal(plans[0].exercises[6].name, "Plank");
@@ -92,6 +92,35 @@ test("the original plan is loaded and can be changed by either person", async ()
 
   await ok(wk("PUT", "/schedule", { days: schedule.map(() => ({ activity: "Swim" })) }));
   assert.ok((await load()).schedule.every((entry) => entry.activity === "Swim"));
+});
+
+test("each day has its own workout, and other days stay empty", async () => {
+  const load = (date) => ok(wk("GET", `/workout?day=${date}`));
+  const { plans } = await load("2026-12-26");
+  await ok(wk("POST", "/days/2026-12-26/copy", { plan_id: plans[0].id }));
+  assert.equal((await partner("POST", "/days/2026-12-26/copy", { plan_id: plans[1].id })).status, 409);
+
+  let monday = await load("2026-12-28");
+  assert.deepEqual([monday.day.exercises.length, monday.day.previous], [0, "2026-12-26"]);
+  await ok(partner("POST", "/days/2026-12-28/copy", { from_day: "2026-12-26" }));
+  ({ day: monday } = await load("2026-12-28"));
+  const [first, ...others] = monday.exercises;
+  await ok(wk("PATCH", `/day-exercises/${first.id}`, { ...first, name: "Rowing" }));
+  await ok(wk("DELETE", `/day-exercises/${others[0].id}`));
+  const { id } = await ok(wk("POST", "/days/2026-12-28/exercises", { name: "Lunge", category: "strength" }));
+  await ok(wk("PUT", "/days/2026-12-28/order", { ids: [id, first.id, ...others.slice(1).map((item) => item.id)] }));
+
+  const after = await load("2026-12-28");
+  assert.deepEqual(after.day.exercises.slice(0, 2).map((item) => item.name), ["Lunge", "Rowing"]);
+  assert.deepEqual(after.recentDays.map((entry) => entry.day), ["2026-12-28", "2026-12-26"]);
+  assert.equal((await load("2026-12-26")).day.exercises[0].name, plans[0].exercises[0].name);
+  assert.equal(after.plans[0].exercises[0].name, plans[0].exercises[0].name);
+  assert.equal((await load("2026-12-27")).day.exercises.length, 0);
+
+  await ok(wk("DELETE", "/days/2026-12-28"));
+  assert.equal((await load("2026-12-28")).day.exercises.length, 0);
+  assert.equal((await wk("GET", "/workout?day=2026-02-30")).status, 400);
+  assert.equal((await wk("POST", "/days/2026-12-29/copy", {})).status, 400);
 });
 
 test("a meal's calories are worked out from its foods", async () => {
